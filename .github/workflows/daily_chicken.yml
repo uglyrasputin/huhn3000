@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Fetch Matzendorf-Hoelles live weather
+           - name: Fetch Matzendorf-Hoelles live weather
         run: |
           python3 - << 'EOF'
           import json, re, urllib.request
@@ -38,21 +38,29 @@ jobs:
               with urllib.request.urlopen(req2, timeout=10) as resp2:
                   parts = resp2.read().decode("utf-8").strip().split("|")
               if len(parts) >= 3:
-                  t_match = re.search(r"-?\d+(?:\.\d+)?", parts[0])
-                  w_match = re.search(r"\d+(?:\.\d+)?", parts[2])
-                  if t_match: temp = float(t_match.group(0))
-                  if w_match: wind = float(w_match.group(0))
-                  desc = parts[1].lower()
-                if "thunder" in desc: code = 95
-                  elif "snow" in desc or "sleet" in desc: code = 71
-                  elif "rain" in desc or "drizzle" in desc or "shower" in desc: code = 61
-                  elif "cloud" in desc or "overcast" in desc or "fog" in desc: code = 3
-                  else: code = 0
+                  t_match = re.search(r"-?\d+(?:\.\d+)?", parts)
+                  w_match = re.search(r"\d+(?:\.\d+)?", parts)
+                  if t_match:
+                      temp = float(t_match.group(0))
+                  if w_match:
+                      wind = float(w_match.group(0))
+                  desc = parts.lower()
+                  if "thunder" in desc:
+                      code = 95
+                  elif "snow" in desc or "sleet" in desc:
+                      code = 71
+                  elif "rain" in desc or "drizzle" in desc or "shower" in desc:
+                      code = 61
+                  elif "cloud" in desc or "overcast" in desc or "fog" in desc:
+                      code = 3
+                  else:
+                      code = 0
 
           with open("wetter.txt", "w", encoding="utf-8") as f:
               f.write(f"{temp},{code},{wind}\n")
           print("Wetter gespeichert:", temp, code, wind)
           EOF
+
 
 
       - name: Generate fresh chicken quotes (once daily around 06:00 or if missing)
