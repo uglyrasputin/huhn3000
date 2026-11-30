@@ -19,34 +19,29 @@ jobs:
           python3 -c '
           import json, ssl, urllib.request
           ctx = ssl._create_unverified_context()
-          temp, code, wind = -99.0, 0, 0.0
-          try:
-              g1 = "https://api.hub." + "geosphere.at/v1/station/current/tawes-v1-10min"
-              g2 = "?parameters=TL,FF,RR&station_ids=11035"
-              req = urllib.request.Request(g1 + g2, headers={"User-Agent": "Mozilla/5.0"})
-              with urllib.request.urlopen(req, context=ctx, timeout=12) as resp:
-                  gdata = json.loads(resp.read().decode("utf-8"))
-              feat = gdata["features"].pop(0)["properties"]["parameters"]
-              temp = round(float(feat["TL"]["data"].pop(0)), 1)
-              wind_ms = float(feat["FF"]["data"].pop(0))
-              rain_mm = float(feat["RR"]["data"].pop(0) or 0.0)
-              wind = round(wind_ms * 3.6, 1)
-              code = (71 if temp <= 0.5 else 61) if rain_mm > 0.1 else 3
-              print("GeoSphere OK:", temp, code, wind)
-          except Exception as e:
-              print("GeoSphere Hinweis:", e)
-              u1 = "https://api." + "://open-meteo.com"
-              u2 = "?latitude=47.87&longitude=16.21&current=temperature_2m,weather_code,wind_speed_10m"
-              req2 = urllib.request.Request(u1 + u2, headers={"User-Agent": "Mozilla/5.0"})
-              with urllib.request.urlopen(req2, context=ctx, timeout=12) as resp2:
-                  data = json.loads(resp2.read().decode("utf-8"))
-              cur = data.get("current", {})
-              temp = round(float(cur.get("temperature_2m", -99.0)), 1)
-              code = int(cur.get("weather_code", 0))
-              wind = round(float(cur.get("wind_speed_10m", 0.0)), 1)
+          m1 = "https://api." + "met.no/weatherapi/locationforecast/2.0/compact"
+          m2 = "?lat=47.87&lon=16.21"
+          req = urllib.request.Request(m1 + m2, headers={"User-Agent": "HUHN3000-StallMonitor/1.0 ://github.com"})
+          with urllib.request.urlopen(req, context=ctx, timeout=15) as resp:
+              data = json.loads(resp.read().decode("utf-8"))
+          ts = data["properties"]["timeseries"].pop(0)["data"]
+          inst = ts["instant"]["details"]
+          temp = round(float(inst["air_temperature"]), 1)
+          wind = round(float(inst["wind_speed"]) * 3.6, 1)
+          sym = ts.get("next_1_hours", {}).get("summary", {}).get("symbol_code", "clearsky")
+          if "thunder" in sym:
+              code = 95
+          elif "snow" in sym or "sleet" in sym:
+              code = 71
+          elif "rain" in sym or "drizzle" in sym:
+              code = 61
+          elif "cloud" in sym or "fog" in sym:
+              code = 3
+          else:
+              code = 0
           with open("wetter.txt", "w", encoding="utf-8") as f:
               f.write(f"{temp},{code},{wind}\n")
-          print("Gespeichert:", temp, code, wind)
+          print("MET.no Matzendorf-Hoelles OK:", temp, sym, "-> Code:", code, "Wind:", wind)
           '
 
       - name: Generate fresh chicken quotes
