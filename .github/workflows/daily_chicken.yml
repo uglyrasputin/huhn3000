@@ -14,39 +14,48 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Fetch Matzendorf-Hoelles live weather
+           - name: Fetch Matzendorf-Hoelles live weather
         run: |
           python3 - << 'EOF'
-          import json, urllib.request
+          import json, ssl, urllib.request
 
+          ctx = ssl._create_unverified_context()
           temp, code, wind = -99.0, 0, 0.0
+
+          # 1. Versuch: GeoSphere Austria (Offizielle Messstation Wiener Neustadt, 8 km von Matzendorf!)
           try:
-              u1 = "https://api." + "://open-meteo.com"
-              u2 = "?latitude=47.87&longitude=16.21&current=temperature_2m,weather_code,wind_speed_10m"
-              req = urllib.request.Request(u1 + u2, headers={"User-Agent": "Mozilla/5.0 (HUHN3000)"})
-              with urllib.request.urlopen(req, timeout=12) as resp:
-                  data = json.loads(resp.read().decode("utf-8"))
-              cur = data.get("current", {})
-              temp = float(cur.get("temperature_2m", -99.0))
-              code = int(cur.get("weather_code", 0))
-              wind = float(cur.get("wind_speed_10m", 0.0))
-          except Exception as e:
-              print("Open-Meteo Hinweis:", e, "- nutze GeoSphere Austria (Wiener Neustadt)")
               g1 = "https://api.hub." + "geosphere.at/v1/station/current/tawes-v1-10min"
-              g2 = "?parameters=TL,FF&station_ids=11035"
-              req2 = urllib.request.Request(g1 + g2, headers={"User-Agent": "Mozilla/5.0 (HUHN3000)"})
-              with urllib.request.urlopen(req2, timeout=12) as resp2:
-                  gdata = json.loads(resp2.read().decode("utf-8"))
+              g2 = "?parameters=TL,FF,RR&station_ids=11035"
+              req = urllib.request.Request(g1 + g2, headers={"User-Agent": "Mozilla/5.0"})
+              with urllib.request.urlopen(req, context=ctx, timeout=12) as resp:
+                  gdata = json.loads(resp.read().decode("utf-8"))
               feat = gdata["features"].pop(0)["properties"]["parameters"]
               temp = round(float(feat["TL"]["data"].pop(0)), 1)
               wind_ms = float(feat["FF"]["data"].pop(0))
+              rain_mm = float(feat["RR"]["data"].pop(0) or 0.0)
               wind = round(wind_ms * 3.6, 1)
-              code = 3
+              if rain_mm > 0.1:
+                  code = 71 if temp <= 0.5 else 61
+              else:
+                  code = 3
+              print("GeoSphere Wiener Neustadt erfolgreich:", temp, code, wind)
+          except Exception as e:
+              print("GeoSphere Hinweis:", e, "- versuche Open-Meteo")
+              u1 = "https://api." + "://open-meteo.com"
+              u2 = "?latitude=47.87&longitude=16.21&current=temperature_2m,weather_code,wind_speed_10m"
+              req2 = urllib.request.Request(u1 + u2, headers={"User-Agent": "Mozilla/5.0"})
+              with urllib.request.urlopen(req2, context=ctx, timeout=12) as resp2:
+                  data = json.loads(resp2.read().decode("utf-8"))
+              cur = data.get("current", {})
+              temp = round(float(cur.get("temperature_2m", -99.0)), 1)
+              code = int(cur.get("weather_code", 0))
+              wind = round(float(cur.get("wind_speed_10m", 0.0)), 1)
 
           with open("wetter.txt", "w", encoding="utf-8") as f:
               f.write(f"{temp},{code},{wind}\n")
-          print("Wetter Matzendorf-Hoelles gespeichert:", temp, code, wind)
+          print("Wetter gespeichert:", temp, code, wind)
           EOF
+
 
 
       - name: Generate fresh chicken quotes
