@@ -14,15 +14,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-           - name: Fetch Matzendorf-Hoelles live weather
+      - name: Fetch Matzendorf-Hoelles live weather
         run: |
-          python3 - << 'EOF'
+          python3 -c '
           import json, ssl, urllib.request
-
           ctx = ssl._create_unverified_context()
           temp, code, wind = -99.0, 0, 0.0
-
-          # 1. Versuch: GeoSphere Austria (Offizielle Messstation Wiener Neustadt, 8 km von Matzendorf!)
           try:
               g1 = "https://api.hub." + "geosphere.at/v1/station/current/tawes-v1-10min"
               g2 = "?parameters=TL,FF,RR&station_ids=11035"
@@ -34,13 +31,10 @@ jobs:
               wind_ms = float(feat["FF"]["data"].pop(0))
               rain_mm = float(feat["RR"]["data"].pop(0) or 0.0)
               wind = round(wind_ms * 3.6, 1)
-              if rain_mm > 0.1:
-                  code = 71 if temp <= 0.5 else 61
-              else:
-                  code = 3
-              print("GeoSphere Wiener Neustadt erfolgreich:", temp, code, wind)
+              code = (71 if temp <= 0.5 else 61) if rain_mm > 0.1 else 3
+              print("GeoSphere OK:", temp, code, wind)
           except Exception as e:
-              print("GeoSphere Hinweis:", e, "- versuche Open-Meteo")
+              print("GeoSphere Hinweis:", e)
               u1 = "https://api." + "://open-meteo.com"
               u2 = "?latitude=47.87&longitude=16.21&current=temperature_2m,weather_code,wind_speed_10m"
               req2 = urllib.request.Request(u1 + u2, headers={"User-Agent": "Mozilla/5.0"})
@@ -50,31 +44,25 @@ jobs:
               temp = round(float(cur.get("temperature_2m", -99.0)), 1)
               code = int(cur.get("weather_code", 0))
               wind = round(float(cur.get("wind_speed_10m", 0.0)), 1)
-
           with open("wetter.txt", "w", encoding="utf-8") as f:
               f.write(f"{temp},{code},{wind}\n")
-          print("Wetter gespeichert:", temp, code, wind)
-          EOF
-
-
+          print("Gespeichert:", temp, code, wind)
+          '
 
       - name: Generate fresh chicken quotes
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           pip install -q google-genai
-          python3 - << 'EOF'
+          python3 -c '
           import os, time, datetime
           from google import genai
-
           now_utc = datetime.datetime.now(datetime.timezone.utc)
           if os.path.exists("sprueche.txt") and now_utc.hour != 5:
               print("Sprueche sind aktuell.")
               raise SystemExit(0)
-
           client = genai.Client(api_key=os.environ["GEMINI_API_KEY"].strip())
           prompt = "Schreibe genau 8 kurze, lustige, kreative Gedanken oder Sprueche aus Sicht von Huehnern im Huehnerstall auf Deutsch. Maximal 115 Zeichen pro Zeile! Nur ue, ae, oe, ss verwenden (keine Umlaute, keine Emojis, keine Nummerierung, nur die 8 Zeilen)."
-
           available = []
           try:
               for m in client.models.list():
@@ -85,7 +73,6 @@ jobs:
               pass
           if "gemini-3.8-flash" not in available:
               available.insert(0, "gemini-3.8-flash")
-
           lines = []
           for model_name in available:
               try:
@@ -95,11 +82,10 @@ jobs:
                       break
               except Exception:
                   time.sleep(2)
-
           if len(lines) >= 4:
               with open("sprueche.txt", "w", encoding="utf-8") as f:
                   f.write("\n".join(lines[:8]) + "\n")
-          EOF
+          '
 
       - name: Save files to repo
         run: |
