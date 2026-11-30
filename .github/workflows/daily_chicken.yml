@@ -48,8 +48,6 @@ jobs:
               f.write(f"{temp},{code},{wind}\n")
           print("Wetter gespeichert:", temp, code, wind)
           EOF
-ter gespeichert:", temp, code, wind)
-          EOF
 
       - name: Generate fresh chicken quotes (once daily around 06:00 or if missing)
         env:
