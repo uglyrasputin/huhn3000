@@ -1,81 +1,84 @@
-name: Daily Chicken Quotes
+name: Daily Chicken Quotes & Weather
 
 on:
   schedule:
-    - cron: '0 5 * * *'
+    - cron: '*/30 * * * *' # Holt alle 30 Minuten das Live-Wetter für Matzendorf-Hölles
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  generate-quotes:
+  update-chicken-data:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Generate fresh chicken quotes
+      - name: Fetch Matzendorf-Hoelles live weather
+        run: |
+          python3 - << 'EOF'
+          import json, urllib.request
+          url = "https://open-meteo.com"
+          with urllib.request.urlopen(url) as resp:
+              data = json.loads(resp.read().decode("utf-8"))
+          cur = data.get("current", {})
+          temp = cur.get("temperature_2m", -99.0)
+          code = cur.get("weather_code", 0)
+          wind = cur.get("wind_speed_10m", 0.0)
+          with open("wetter.txt", "w", encoding="utf-8") as f:
+              f.write(f"{temp},{code},{wind}\n")
+          print("Wetter gespeichert:", temp, code, wind)
+          EOF
+
+      - name: Generate fresh chicken quotes (once daily around 06:00 or if missing)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           pip install -q google-genai
           python3 - << 'EOF'
-          import os, time
+          import os, time, datetime
           from google import genai
 
-          client = genai.Client(api_key=os.environ["GEMINI_API_KEY"].strip())
-          prompt = "Schreibe genau 8 kurze, lustige, kreative Gedanken oder Sprueche aus Sicht von Huehnern mit schwarzem Humor auf Deutsch. bis zu 2 sprüche auf das aktuelle Wetter in Matzendorf bei Wiener neustadt bezogen,  und bis zu 2 sprüche auf die Hühnerhalter Birgit, David, Dominik und Tanja und deren Kinder Julian, Jakob, Leo, Emilia und Luisa bezogen. Maximal 115 Zeichen pro Zeile! Nur ue, ae, oe, ss verwenden (keine Umlaute, keine Emojis, keine Nummerierung, nur die 8 Zeilen)."
+          # Nur um 05:xx UTC (= 06:xx MEZ) oder falls sprueche.txt noch fehlt neu generieren
+          now_utc = datetime.datetime.now(datetime.timezone.utc)
+          if os.path.exists("sprueche.txt") and now_utc.hour != 5:
+              print("Sprüche sind für heute aktuell.")
+              raise SystemExit(0)
 
-          # Alle verfügbaren Modelle für diesen Key automatisch ermitteln
+          client = genai.Client(api_key=os.environ["GEMINI_API_KEY"].strip())
+          prompt = "Schreibe genau 8 kurze, lustige, kreative Gedanken oder Sprueche aus Sicht von Huehnern mit schwarzem Humor auf Deutsch. Bis zu 2 Sprüche auf das aktuelle wetter in matzendorf bezogen, bis zu 2 sprüche auf die Hühnerhalter David, Birgit, Dominik und Tanja, und deren Kinder Leo, Luisa, Emilia, Jakob und Julian.Maximal 115 Zeichen pro Zeile! Nur ue, ae, oe, ss verwenden (keine Umlaute, keine Emojis, keine Nummerierung, nur die 8 Zeilen)."
+
           available = []
           try:
               for m in client.models.list():
                   name = getattr(m, "name", "")
                   if "flash" in name.lower() or "gemma" in name.lower():
                       available.append(name.replace("models/", ""))
-          except Exception as e:
-              print("Konnte Modellliste nicht laden:", e)
-
+          except Exception:
+              pass
           if "gemini-3.8-flash" not in available:
               available.insert(0, "gemini-3.8-flash")
-
-          print("Gefundene Modelle:", available)
 
           lines = []
           for model_name in available:
               try:
-                  print("Versuche:", model_name)
                   response = client.models.generate_content(model=model_name, contents=prompt)
                   lines = [l.strip()[:118] for l in response.text.splitlines() if l.strip()]
                   if len(lines) >= 4:
-                      print("Erfolg mit:", model_name)
                       break
-              except Exception as e:
-                  print(f"Warnung bei {model_name}: {e}")
+              except Exception:
                   time.sleep(2)
 
-          if len(lines) < 4:
-              lines = [
-                  "Bock, bock! Alles ruhig hier...",
-                  "Wo bleibt mein Koerner-Fruehstueck?",
-                  "Ich bewache heute das Nest!",
-                  "Frische Eier im Anmarsch!",
-                  "Wer hat den Fuchs gesehen?",
-                  "Gack! Sonne oder Stall?",
-                  "Alle auf die Schlafstange!",
-                  "Heute legen wir Weltrekord!"
-              ]
-
-          with open("sprueche.txt", "w", encoding="utf-8") as f:
-              f.write("\n".join(lines[:8]) + "\n")
+          if len(lines) >= 4:
+              with open("sprueche.txt", "w", encoding="utf-8") as f:
+                  f.write("\n".join(lines[:8]) + "\n")
           EOF
 
-      - name: Save sprueche.txt to repo
+      - name: Save files to repo
         run: |
           git config user.name "HUHN-3000-Bot"
           git config user.email "bot@huhn3000.local"
-          git add sprueche.txt
-          git commit -m "Update daily chicken quotes" || exit 0
+          git add wetter.txt sprueche.txt
+          git commit -m "Update live weather & quotes" || exit 0
           git pull --rebase origin main
           git push
-
