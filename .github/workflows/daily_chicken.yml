@@ -18,16 +18,37 @@ jobs:
         run: |
           python3 - << 'EOF'
           import json, urllib.request
-          url = "https://open-meteo.com"
-          with urllib.request.urlopen(url) as resp:
-              data = json.loads(resp.read().decode("utf-8"))
-          cur = data.get("current", {})
-          temp = cur.get("temperature_2m", -99.0)
-          code = cur.get("weather_code", 0)
-          wind = cur.get("wind_speed_10m", 0.0)
+
+          temp, code, wind = -99.0, 0, 0.0
+          try:
+              url = "https://open-meteo.com"
+              req = urllib.request.Request(url, headers={"User-Agent": "HUHN3000-Weather/1.0"})
+              with urllib.request.urlopen(req, timeout=10) as resp:
+                  data = json.loads(resp.read().decode("utf-8"))
+              cur = data.get("current", {})
+              temp = cur.get("temperature_2m", -99.0)
+              code = cur.get("weather_code", 0)
+              wind = cur.get("wind_speed_10m", 0.0)
+          except Exception as e:
+              print("Open-Meteo Hinweis:", e, "- nutze wttr.in Fallback")
+              url2 = "https://wttr.in"
+              req2 = urllib.request.Request(url2, headers={"User-Agent": "curl/8.0"})
+              with urllib.request.urlopen(req2, timeout=10) as resp2:
+                  d2 = json.loads(resp2.read().decode("utf-8"))
+              cc = d2["current_condition"].pop(0)
+              temp = float(cc["temp_C"])
+              wind = float(cc["windspeedKmph"])
+              w_desc = cc["weatherDesc"].pop(0)["value"].lower()
+              if "thunder" in w_desc: code = 95
+              elif "snow" in w_desc or "sleet" in w_desc: code = 71
+              elif "rain" in w_desc or "drizzle" in w_desc or "shower" in w_desc: code = 61
+              else: code = 0
+
           with open("wetter.txt", "w", encoding="utf-8") as f:
               f.write(f"{temp},{code},{wind}\n")
           print("Wetter gespeichert:", temp, code, wind)
+          EOF
+ter gespeichert:", temp, code, wind)
           EOF
 
       - name: Generate fresh chicken quotes (once daily around 06:00 or if missing)
