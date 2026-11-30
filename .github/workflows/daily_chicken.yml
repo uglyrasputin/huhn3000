@@ -17,49 +17,37 @@ jobs:
       - name: Fetch Matzendorf-Hoelles live weather
         run: |
           python3 - << 'EOF'
-          import json, re, urllib.request
+          import json, urllib.request
 
           temp, code, wind = -99.0, 0, 0.0
           try:
               u1 = "https://api." + "://open-meteo.com"
               u2 = "?latitude=47.87&longitude=16.21&current=temperature_2m,weather_code,wind_speed_10m"
-              req = urllib.request.Request(u1 + u2, headers={"User-Agent": "HUHN3000-Bot/1.0"})
-              with urllib.request.urlopen(req, timeout=10) as resp:
+              req = urllib.request.Request(u1 + u2, headers={"User-Agent": "Mozilla/5.0 (HUHN3000)"})
+              with urllib.request.urlopen(req, timeout=12) as resp:
                   data = json.loads(resp.read().decode("utf-8"))
               cur = data.get("current", {})
               temp = float(cur.get("temperature_2m", -99.0))
               code = int(cur.get("weather_code", 0))
               wind = float(cur.get("wind_speed_10m", 0.0))
           except Exception as e:
-              print("Open-Meteo Hinweis:", e, "- nutze wttr.in")
-              w1 = "https://" + "wttr.in/Matzendorf-Hoelles"
-              w2 = "?format=%t|%C|%w"
-              req2 = urllib.request.Request(w1 + w2, headers={"User-Agent": "curl/8.0"})
-              with urllib.request.urlopen(req2, timeout=10) as resp2:
-                  parts = resp2.read().decode("utf-8").strip().split("|")
-              if len(parts) >= 3:
-                  t_match = re.search(r"-?\d+(?:\.\d+)?", parts.pop(0))
-                  desc = parts.pop(0).lower()
-                  w_match = re.search(r"\d+(?:\.\d+)?", parts.pop(0))
-                  if t_match:
-                      temp = float(t_match.group(0))
-                  if w_match:
-                      wind = float(w_match.group(0))
-                  if "thunder" in desc:
-                      code = 95
-                  elif "snow" in desc or "sleet" in desc:
-                      code = 71
-                  elif "rain" in desc or "drizzle" in desc or "shower" in desc:
-                      code = 61
-                  elif "cloud" in desc or "overcast" in desc or "fog" in desc:
-                      code = 3
-                  else:
-                      code = 0
+              print("Open-Meteo Hinweis:", e, "- nutze GeoSphere Austria (Wiener Neustadt)")
+              g1 = "https://api.hub." + "geosphere.at/v1/station/current/tawes-v1-10min"
+              g2 = "?parameters=TL,FF&station_ids=11035"
+              req2 = urllib.request.Request(g1 + g2, headers={"User-Agent": "Mozilla/5.0 (HUHN3000)"})
+              with urllib.request.urlopen(req2, timeout=12) as resp2:
+                  gdata = json.loads(resp2.read().decode("utf-8"))
+              feat = gdata["features"].pop(0)["properties"]["parameters"]
+              temp = round(float(feat["TL"]["data"].pop(0)), 1)
+              wind_ms = float(feat["FF"]["data"].pop(0))
+              wind = round(wind_ms * 3.6, 1)
+              code = 3
 
           with open("wetter.txt", "w", encoding="utf-8") as f:
               f.write(f"{temp},{code},{wind}\n")
-          print("Wetter gespeichert:", temp, code, wind)
+          print("Wetter Matzendorf-Hoelles gespeichert:", temp, code, wind)
           EOF
+
 
       - name: Generate fresh chicken quotes
         env:
