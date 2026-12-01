@@ -47,40 +47,61 @@ jobs:
       - name: Generate fresh chicken quotes
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
         run: |
           pip install -q google-genai
           python3 -c '
           import os, time, datetime
           from google import genai
+
           now_utc = datetime.datetime.now(datetime.timezone.utc)
-          if os.path.exists("sprueche.txt") and now_utc.hour != 5:
+          event_name = os.environ.get("GITHUB_EVENT_NAME", "")
+          if os.path.exists("sprueche.txt") and now_utc.hour != 5 and event_name != "workflow_dispatch":
               print("Sprueche sind aktuell.")
               raise SystemExit(0)
+
           client = genai.Client(api_key=os.environ["GEMINI_API_KEY"].strip())
-          prompt = "Schreibe genau 8 kurze, lustige, kreative Gedanken oder Sprueche aus Sicht von Huehnern mit ironie und schwarzem humor. bis zu 2 sprüche auf die Hühnerhalter Tanja, David, Birgit und Dominik und deren Kinder Leo, Julian, Jakob, Luisa und Emilia bezogen. auf Deutsch. Maximal 115 Zeichen pro Zeile! Nur ue, ae, oe, ss verwenden (keine Umlaute, keine Emojis, keine Nummerierung, nur die 8 Zeilen)."
-          available = []
+          prompt = "Schreibe genau 8 kurze, lustige, kreative Gedanken oder Sprueche aus Sicht von Huehnern im Huehnerstall auf Deutsch. Maximal 115 Zeichen pro Zeile! Nur ue, ae, oe, ss verwenden (keine Umlaute, keine Emojis, keine Nummerierung, nur die 8 Zeilen)."
+
+          # Verfügbare Modelle dynamisch abfragen & priorisieren
+          candidates = []
           try:
               for m in client.models.list():
-                  name = getattr(m, "name", "")
-                  if "flash" in name.lower() or "gemma" in name.lower():
-                      available.append(name.replace("models/", ""))
-          except Exception:
-              pass
-          if "gemini-3.8-flash" not in available:
-              available.insert(0, "gemini-3.8-flash")
+                  name = getattr(m, "name", "").replace("models/", "")
+                  methods = getattr(m, "supported_generation_methods", []) or []
+                  if ("generateContent" in methods or not methods) and any(k in name.lower() for k in ("flash", "gemma", "pro")):
+                      if "image" not in name.lower() and "audio" not in name.lower() and "tts" not in name.lower():
+                          candidates.append(name)
+          except Exception as e:
+              print("Modell-Liste Hinweis:", e)
+
+          # Bewährte Standard-Fallbacks ergänzen (ohne Duplikate)
+          for fallback in ["gemini-2.5-flash", "gemini-2.0-flash", "gemma-3-27b-it"]:
+              if fallback not in candidates:
+                  candidates.append(fallback)
+
           lines = []
-          for model_name in available:
+          for model_name in candidates:
               try:
+                  print("Teste Modell:", model_name)
                   response = client.models.generate_content(model=model_name, contents=prompt)
-                  lines = [l.strip()[:118] for l in response.text.splitlines() if l.strip()]
+                  raw = (response.text or "").splitlines()
+                  lines = [l.strip()[:118] for l in raw if l.strip()]
                   if len(lines) >= 4:
+                      print("Erfolg mit Modell:", model_name)
                       break
-              except Exception:
+              except Exception as err:
+                  print("Modell", model_name, "uebersprungen:", err)
                   time.sleep(2)
+
           if len(lines) >= 4:
               with open("sprueche.txt", "w", encoding="utf-8") as f:
                   f.write("\n".join(lines[:8]) + "\n")
+              print("8 neue Sprueche gespeichert!")
+          else:
+              print("WARNUNG: Kein Modell konnte Sprueche erzeugen.")
           '
+
 
       - name: Save files to repo
         run: |
