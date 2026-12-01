@@ -61,7 +61,7 @@ jobs:
               raise SystemExit(0)
 
           client = genai.Client(api_key=os.environ["GEMINI_API_KEY"].strip())
-          prompt = "Schreibe genau 8 kurze, lustige, kreative Gedanken oder Sprueche aus Sicht von Huehnern im Huehnerstall auf Deutsch. Maximal 115 Zeichen pro Zeile! Nur ue, ae, oe, ss verwenden (keine Umlaute, keine Emojis, keine Nummerierung, nur die 8 Zeilen)."
+          prompt = "Schreibe genau 8 kurze, lustige, kreative Gedanken oder Sprueche aus Sicht von Huehnern mit tiefschwarzem Humor auf Deutsch. Maximal 2 Sprüche auf das Wetter in Matzendorf bezogen. Maximal 2 Sprüche auf die Hühnerhalter David, Birgit, Dominik und Tanja, und deren Kinder Leo, Emilia, Luisa, Jakob und Julian bezogen.Maximal 115 Zeichen pro Zeile! Nur ue, ae, oe, ss verwenden (keine Umlaute, keine Emojis, keine Nummerierung, nur die 8 Zeilen)."
 
           # Verfügbare Modelle dynamisch abfragen & priorisieren
           candidates = []
