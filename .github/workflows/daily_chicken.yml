@@ -24,11 +24,13 @@ jobs:
           req = urllib.request.Request(m1 + m2, headers={"User-Agent": "HUHN3000-StallMonitor/1.0 ://github.com"})
           with urllib.request.urlopen(req, context=ctx, timeout=15) as resp:
               data = json.loads(resp.read().decode("utf-8"))
-          ts = data["properties"]["timeseries"].pop(0)["data"]
-          inst = ts["instant"]["details"]
+
+          series = data["properties"]["timeseries"]
+          ts0 = series.pop(0)["data"]
+          inst = ts0["instant"]["details"]
           temp = round(float(inst["air_temperature"]), 1)
           wind = round(float(inst["wind_speed"]) * 3.6, 1)
-          sym = ts.get("next_1_hours", {}).get("summary", {}).get("symbol_code", "clearsky")
+          sym = ts0.get("next_1_hours", {}).get("summary", {}).get("symbol_code", "clearsky")
           if "thunder" in sym:
               code = 95
           elif "snow" in sym or "sleet" in sym:
@@ -39,9 +41,31 @@ jobs:
               code = 3
           else:
               code = 0
+
+          # 48-Stunden-Analyse auf echte Leitungs-Frostgefahr
+          temps = [temp]
+          for entry in series[:48]:
+              t_val = entry.get("data", {}).get("instant", {}).get("details", {}).get("air_temperature")
+              if t_val is not None:
+                  temps.append(float(t_val))
+
+          min_48 = round(min(temps), 1)
+          frost_level = 0
+          deep_streak = 0
+          mild_streak = 0
+          for idx, t_h in enumerate(temps):
+              deep_streak = (deep_streak + 1) if t_h <= -3.0 else 0
+              mild_streak = (mild_streak + 1) if t_h <= -1.0 else 0
+              if deep_streak >= 3 or mild_streak >= 8:
+                  if idx < 24:
+                      frost_level = 2 # Akut-Frost in < 24 Stunden!
+                      break
+                  elif frost_level == 0:
+                      frost_level = 1 # Vorwarnung in 24..48 Stunden!
+
           with open("wetter.txt", "w", encoding="utf-8") as f:
-              f.write(f"{temp},{code},{wind}\n")
-          print("MET.no Matzendorf-Hoelles OK:", temp, sym, "-> Code:", code, "Wind:", wind)
+              f.write(f"{temp},{code},{wind},{frost_level},{min_48}\n")
+          print("MET.no OK:", temp, "Code:", code, "FrostLevel:", frost_level, "Min48h:", min_48)
           '
 
       - name: Generate fresh chicken quotes
