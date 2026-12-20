@@ -105,7 +105,11 @@ jobs:
                   print("Sprueche wurden heute bereits aktualisiert.")
                   raise SystemExit(0)
 
-          client = genai.Client(api_key=os.environ["GEMINI_API_KEY"].strip())
+          api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+          if not api_key:
+              raise RuntimeError("GEMINI_API_KEY Secret fehlt oder ist leer!")
+
+          client = genai.Client(api_key=api_key)
           prompt = (
               "Schreibe genau 8 kurze, lustige, kreative Gedanken oder Sprueche aus Sicht von Huehnern "
               "mit schwarzem Humor auf Deutsch. Maximal 2 Sprueche auf das Wetter in Matzendorf bezogen. "
@@ -114,26 +118,40 @@ jobs:
               "Nur ue, ae, oe, ss verwenden (keine Umlaute, keine Emojis, keine Nummerierung, nur die 8 Zeilen)."
           )
 
-          # Stabile, schnelle Modelle zuerst testen
-          candidates = [
-              "gemini-2.5-flash",
-              "gemini-2.5-flash-lite",
-              "gemini-2.0-flash",
-              "gemma-3-27b-it"
-          ]
+          wetter_info = ""
+          if os.path.exists("wetter.txt"):
+              with open("wetter.txt", "r", encoding="utf-8") as wf:
+                  wetter_info = f" Aktuelle Wetterdaten (Temp,Code,Wind,Frost,Min48h): {wf.read().strip()}."
+
+          full_prompt = prompt + wetter_info
+
+          # Zukunftssicher: Verfuegbare Modelle direkt von der API abfragen & Flash bevorzugen
+          available = []
+          for m in client.models.list():
+              m_name = getattr(m, "name", "")
+              actions = getattr(m, "supported_actions", []) or []
+              if "generateContent" in actions and "gemini" in m_name.lower():
+                  if not any(x in m_name.lower() for x in ["embedding", "imagen", "veo", "tts", "audio"]):
+                      available.append(m_name)
+
+          available.sort(key=lambda n: ("flash" in n.lower(), n), reverse=True)
+          candidates = available if available else ["gemini-2.5-flash"]
+          print("Gefundene Modelle:", candidates[:5])
 
           lines = []
-          for model_name in candidates:
+          last_err = None
+          for model_name in candidates[:6]:
               try:
                   print("Teste Modell:", model_name)
-                  response = client.models.generate_content(model=model_name, contents=prompt)
+                  response = client.models.generate_content(model=model_name, contents=full_prompt)
                   raw = (response.text or "").splitlines()
-                  lines = [l.strip()[:118] for l in raw if l.strip()]
+                  lines = [l.strip().lstrip("0123456789.-•* ")[:118] for l in raw if l.strip()]
                   if len(lines) >= 4:
                       print("Erfolg mit Modell:", model_name)
                       break
               except Exception as err:
-                  print("Modell", model_name, "uebersprungen:", err)
+                  last_err = err
+                  print("Modell", model_name, "Fehler:", repr(err))
                   time.sleep(2)
 
           if len(lines) >= 4:
@@ -141,14 +159,17 @@ jobs:
                   f.write("\n".join(lines[:8]) + "\n")
               print("8 neue Sprueche gespeichert!")
           else:
-              print("WARNUNG: Kein Modell konnte Sprueche erzeugen.")
+              raise RuntimeError(f"Kein Modell konnte Sprueche erzeugen. Letzter Fehler: {last_err}")
           '
 
       - name: Save files to repo
         run: |
           git config user.name "HUHN-3000-Bot"
           git config user.email "bot@huhn3000.local"
-          git add wetter.txt sprueche.txt
+          git add wetter.txt
+          [ -f sprueche.txt ] && git add sprueche.txt
+          git diff --staged --quiet || (git commit -m "Update weather and chicken quotes" && git push)
+
           git commit -m "Update live weather & quotes" || exit 0
           git pull --rebase origin main
           git push
